@@ -6,7 +6,7 @@
 $ErrorActionPreference = "Continue"
 
 Write-TuiHeader "Load Configurations"
-Write-TuiDim "  Syncing settings, PowerShell profiles, wallpaper, and startup tasks."
+Write-TuiDim "  Syncing settings, PowerShell profiles, wallpaper, AI setup, and startup tasks."
 Write-Host ""
 
 # ==============================================================================
@@ -70,7 +70,13 @@ Write-TuiSection "Wallpaper"
 & "$PSScriptRoot\set-wallpaper.ps1"
 
 # ==============================================================================
-# 4. Restart Startup Tasks
+# 4. AI Setup
+# ==============================================================================
+Write-TuiSection "AI Setup"
+& "$PSScriptRoot\sync-ai.ps1"
+
+# ==============================================================================
+# 5. Restart Startup Tasks
 # ==============================================================================
 Write-TuiSection "Startup Tasks"
 & "$PSScriptRoot\startup.ps1" -Mode Run

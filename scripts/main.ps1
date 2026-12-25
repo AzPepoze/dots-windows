@@ -17,6 +17,7 @@ function Show-MainMenu {
             [PSCustomObject]@{ Id = "startup_on";  Name = "Enable Startup";  Description = "run startup\ at logon (currently $startupState)" }
             [PSCustomObject]@{ Id = "startup_off"; Name = "Disable Startup"; Description = "stop running startup\ at logon (currently $startupState)" }
             [PSCustomObject]@{ Id = "timesync";    Name = "Fix System Time"; Description = "dual-boot clock fix + sync at logon (currently $timeState)" }
+            [PSCustomObject]@{ Id = "ai";          Name = "Sync AI Setup"; Description = "Claude rules, agents and skills from the Arch dots" }
             [PSCustomObject]@{ Id = "ctt";         Name = "Chris Titus Windows Utility"; Description = "irm https://christitus.com/win | iex" }
             [PSCustomObject]@{ Id = "help";        Name = "Help";         Description = "view documentation & keybindings" }
             [PSCustomObject]@{ Id = "exit";        Name = "Exit";         Description = "close this menu" }
@@ -67,6 +68,11 @@ function Show-MainMenu {
             "timesync" {
                 Clear-Host
                 & "$PSScriptRoot\sync-time.ps1"
+                Wait-TuiPause "Press any key to return to the main menu..."
+            }
+            "ai" {
+                Clear-Host
+                & "$PSScriptRoot\sync-ai.ps1"
                 Wait-TuiPause "Press any key to return to the main menu..."
             }
             "ctt" {
