@@ -2,6 +2,7 @@
 #  scripts\install.ps1 - Interactive Package & Tooling Installer
 # ============================================================================
 . "$PSScriptRoot\..\libs\tui\tui.ps1"
+. "$PSScriptRoot\lib\download.ps1"
 $ErrorActionPreference = "Continue"
 
 Write-TuiHeader "Installation Setup"
@@ -141,7 +142,7 @@ foreach ($pkg in $selected) {
         "scoop" {
             Write-Host ""
             Write-TuiInfo "[Scoop] $($pkg.Name) -- checking status..."
-            $installed = scoop list 2>$null | Select-String -Pattern "^$([regex]::Escape($pkg.Id))\b" -SimpleMatch
+            $installed = scoop list 2>$null | Where-Object { $_.Name -eq $pkg.Id }
             if ($installed) {
                 Write-TuiOk "[Scoop] $($pkg.Name) is already installed (skipped)"
             } else {
@@ -166,21 +167,20 @@ foreach ($pkg in $selected) {
             if ($codeFound) {
                 Write-TuiOk "[VS Code] Visual Studio Code is already installed (skipped)"
             } else {
-                Write-TuiInfo "Downloading VS Code installer via curl..."
+                Write-TuiInfo "Downloading VS Code installer..."
                 $url = "https://update.code.visualstudio.com/latest/win32-x64-user/stable"
                 $dest = "$env:TEMP\VSCodeUserSetup.exe"
-                if ($hasCurl) {
-                    curl.exe -L -# -o $dest $url
-                } else {
-                    Invoke-WebRequest -Uri $url -OutFile $dest
-                }
-                if (Test-Path $dest) {
-                    Write-TuiInfo "Running silent VS Code setup..."
-                    Start-Process -FilePath $dest -ArgumentList '/SILENT /mergetasks="!runcode,addcontextmenufiles,addcontextmenufolders"' -Wait
-                    Write-TuiOk "[VS Code] Visual Studio Code installed successfully"
-                    Remove-Item $dest -Force -ErrorAction SilentlyContinue
-                } else {
+                if (-not (Save-Download -Url $url -Destination $dest)) {
                     Write-TuiErr "Failed to download VS Code installer"
+                } else {
+                    Write-TuiInfo "Running silent VS Code setup..."
+                    $vscodeSetup = Start-Process -FilePath $dest -ArgumentList '/SILENT /mergetasks="!runcode,addcontextmenufiles,addcontextmenufolders"' -Wait -PassThru
+                    if ($vscodeSetup.ExitCode -eq 0) {
+                        Write-TuiOk "[VS Code] Visual Studio Code installed successfully"
+                    } else {
+                        Write-TuiErr "[VS Code] Setup failed with exit code $($vscodeSetup.ExitCode)"
+                    }
+                    Remove-Item $dest -Force -ErrorAction SilentlyContinue
                 }
             }
         }
@@ -195,15 +195,10 @@ foreach ($pkg in $selected) {
             if ($steamFound) {
                 Write-TuiOk "[Steam] Steam is already installed (skipped)"
             } else {
-                Write-TuiInfo "Downloading Steam installer via curl..."
+                Write-TuiInfo "Downloading Steam installer..."
                 $url = "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe"
                 $dest = "$env:TEMP\SteamSetup.exe"
-                if ($hasCurl) {
-                    curl.exe -L -# -o $dest $url
-                } else {
-                    Invoke-WebRequest -Uri $url -OutFile $dest
-                }
-                if (Test-Path $dest) {
+                if (Save-Download -Url $url -Destination $dest) {
                     Write-TuiOk "Downloaded Steam setup -- starting installer wizard..."
                     Start-Process -FilePath $dest
                     Write-TuiWarn "Please complete the Steam installation wizard."
