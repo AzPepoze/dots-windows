@@ -24,9 +24,12 @@ param(
 )
 
 . "$PSScriptRoot\..\libs\tui\tui.ps1"
+. "$PSScriptRoot\lib\logon-task.ps1"
 $ErrorActionPreference = "Continue"
 
 $taskName = "SyncSystemTime"
+$retryIntervalSeconds = 5
+$retryWindowSeconds = 60
 
 # ----------------------------------------------------------------------------
 # Resync helpers
@@ -40,24 +43,33 @@ function Invoke-ClockResync {
     $out = & w32tm.exe /resync /force 2>&1
     if ($LASTEXITCODE -eq 0) {
         Write-TuiOk "System clock resynchronized successfully"
-    } else {
-        Write-TuiWarn "Time resync failed (are you online?)"
-        if ($out) { $out | ForEach-Object { Write-TuiDim "  $_" } }
+        return $true
     }
+    Write-TuiWarn "Time resync failed (are you online?)"
+    if ($out) { $out | ForEach-Object { Write-TuiDim "  $_" } }
+    return $false
+}
+
+function Invoke-ClockResyncWithRetry {
+    $succeeded = Invoke-ClockResync
+    $waitedSeconds = 0
+    while (-not $succeeded -and $waitedSeconds -lt $retryWindowSeconds) {
+        Write-TuiInfo "Retrying in $retryIntervalSeconds seconds..."
+        Start-Sleep -Seconds $retryIntervalSeconds
+        $waitedSeconds += $retryIntervalSeconds
+        $succeeded = Invoke-ClockResync
+    }
+    return $succeeded
 }
 
 function Register-TimeSyncTask {
     $taskScript = (Resolve-Path "$PSScriptRoot\sync-time.ps1").Path
-    $taskCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$taskScript`" -Mode Sync"
 
     Write-Host "${script:C_DIM}  Task Name: ${script:C_WHITE}$taskName${script:C_RESET}"
-    Write-Host "${script:C_DIM}  Command:   ${script:C_DIM}$taskCmd${script:C_RESET}"
+    Write-Host "${script:C_DIM}  Script:    ${script:C_DIM}$taskScript -Mode Sync${script:C_RESET}"
     Write-Host ""
 
-    schtasks.exe /Delete /TN "$taskName" /F 2>$null | Out-Null
-    schtasks.exe /Create /SC ONLOGON /RL HIGHEST /TN "$taskName" /TR "$taskCmd" /F 2>$null | Out-Null
-
-    if ($LASTEXITCODE -eq 0) {
+    if (Register-LogonTask -Name $taskName -ScriptPath $taskScript -Mode "Sync" -Highest) {
         Write-TuiOk "Logon task '$taskName' created successfully"
         Write-TuiDim "  The clock will resync every time Windows starts."
     } else {
@@ -66,14 +78,12 @@ function Register-TimeSyncTask {
 }
 
 function Unregister-TimeSyncTask {
-    schtasks.exe /Query /TN "$taskName" 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Test-LogonTask -Name $taskName)) {
         Write-TuiWarn "Time sync task '$taskName' is not registered (already disabled)."
         return
     }
 
-    schtasks.exe /Delete /TN "$taskName" /F 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    if (Unregister-LogonTask -Name $taskName) {
         Write-TuiOk "Time sync task '$taskName' removed successfully"
         Write-TuiDim "  The clock will no longer auto-resync at logon."
     } else {
@@ -104,7 +114,7 @@ if ($normalized -eq "remove") {
 
 if ($normalized -eq "sync") {
     Write-TuiHeader "System Time -- Syncing"
-    Invoke-ClockResync
+    Invoke-ClockResyncWithRetry | Out-Null
     exit 0
 }
 
@@ -140,7 +150,7 @@ if ($LASTEXITCODE -eq 0) {
 Restart-Service -Name w32time -ErrorAction SilentlyContinue
 
 Write-TuiSection "Immediate Resync"
-Invoke-ClockResync
+Invoke-ClockResync | Out-Null
 
 Write-TuiSection "Automatic Sync at Logon"
 Register-TimeSyncTask
