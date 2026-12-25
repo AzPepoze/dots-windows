@@ -2,6 +2,7 @@
 #  scripts\load-config.ps1 - Dotfile & Terminal Configuration Sync
 # ============================================================================
 . "$PSScriptRoot\..\libs\tui\tui.ps1"
+. "$PSScriptRoot\lib\backup.ps1"
 $ErrorActionPreference = "Continue"
 
 Write-TuiHeader "Load Configurations"
@@ -30,8 +31,11 @@ if (-not (Test-Path $sourceSettings)) {
             New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
         }
         $dest = Join-Path $targetDir "settings.json"
-        Copy-Item -Path $sourceSettings -Destination $dest -Force
+        $result = Copy-WithBackup -Source $sourceSettings -Destination $dest
         Write-TuiOk "Applied settings.json to $($pkg.Name)"
+        if ($result -eq "backed-up") {
+            Write-TuiWarn "Backed up replaced file: $dest"
+        }
     }
 }
 
@@ -50,8 +54,12 @@ if (-not (Test-Path $profileSource)) {
         New-Item -ItemType Directory -Path $profileDest -Force | Out-Null
     }
     Get-ChildItem -Path $profileSource -File | ForEach-Object {
-        Copy-Item -Path $_.FullName -Destination $profileDest -Force
+        $dest = Join-Path $profileDest $_.Name
+        $result = Copy-WithBackup -Source $_.FullName -Destination $dest
         Write-TuiOk "Copied $($_.Name) to Documents\WindowsPowerShell\"
+        if ($result -eq "backed-up") {
+            Write-TuiWarn "Backed up replaced file: $dest"
+        }
     }
 }
 
