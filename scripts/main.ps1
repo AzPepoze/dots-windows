@@ -2,12 +2,8 @@
 #  scripts\main.ps1 - Main Interactive Menu for Dots-Windows
 # ============================================================================
 . "$PSScriptRoot\..\libs\tui\tui.ps1"
-
-function Test-LogonTask {
-    param([string]$Name)
-    schtasks.exe /Query /TN "$Name" 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
-}
+. "$PSScriptRoot\lib\repo.ps1"
+. "$PSScriptRoot\lib\logon-task.ps1"
 
 function Show-MainMenu {
     while ($true) {
@@ -39,9 +35,13 @@ function Show-MainMenu {
                 Write-TuiHeader "Install Dots"
                 Write-TuiInfo "Pulling latest changes..."
                 Write-TuiSeparator
-                git pull
+                $pulled = Update-DotsRepo
                 Write-Host ""
-                & "$PSScriptRoot\run.ps1"
+                if ($pulled) {
+                    & "$PSScriptRoot\run.ps1"
+                } else {
+                    Write-TuiErr "Git pull failed -- setup was not run."
+                }
                 Wait-TuiPause "Press any key to return to the main menu..."
             }
             "update" {
