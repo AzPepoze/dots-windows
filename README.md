@@ -72,6 +72,7 @@ For any future maintenance, navigate to `C:\dots-windows` and run:
 
 ```
 C:\dots-windows/
+├── .github/workflows/checks.yml      # CI: runs tests/run.ps1 on Windows (push and PR)
 ├── main.cmd                          # 1-line wrapper -> scripts/main.ps1
 ├── update.cmd                        # 1-line wrapper -> scripts/update.ps1
 ├── libs/
@@ -97,6 +98,8 @@ C:\dots-windows/
 │   └── set-wallpaper.ps1             # Wallpaper applicator (Win32 API)
 ├── utils/
 │   └── add-vscode-context-menu.ps1   # VS Code context menu integration
+├── tests/
+│   └── run.ps1                       # Repo checks: syntax, downloads, backups, logon task
 ├── cursors/
 │   └── apply-cursor.ps1              # Interactive cursor scheme picker
 └── startup/

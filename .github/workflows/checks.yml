@@ -1,0 +1,59 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "libs/**"
+      - "utils/**"
+      - "startup/**"
+      - "windows_workspace_shortcut/**"
+      - "cursors/**"
+      - "tests/**"
+      - "*.cmd"
+      - ".github/workflows/checks.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "libs/**"
+      - "utils/**"
+      - "startup/**"
+      - "windows_workspace_shortcut/**"
+      - "cursors/**"
+      - "tests/**"
+      - "*.cmd"
+      - ".github/workflows/checks.yml"
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AutoHotkey v2 (pinned)
+        shell: powershell
+        env:
+          AHK_VERSION: "2.0.35"
+          AHK_ZIP_SHA256: "D7F5B40CFADCDAB20CF3F1534D0A27BC7CC1A269731E4C4DAD8525CA018F1E45"
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "AutoHotkey.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "AutoHotkey"
+          $url = "https://github.com/AutoHotkey/AutoHotkey/releases/download/v$env:AHK_VERSION/AutoHotkey_$env:AHK_VERSION.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:AHK_ZIP_SHA256) {
+            Write-Error "AutoHotkey zip hash mismatch: $hash"
+            exit 1
+          }
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
+
+      - name: Run checks
+        shell: powershell
+        run: ./tests/run.ps1
