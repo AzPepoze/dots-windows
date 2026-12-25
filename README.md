@@ -66,6 +66,19 @@ For any future maintenance, navigate to `C:\dots-windows` and run:
      update
      ```
 
+## AI Setup (Claude)
+
+The **Sync AI Setup** menu entry copies your Claude rules, agents, output styles and skills from the Arch dots repo to `%USERPROFILE%\.claude`. It also runs during the config load.
+
+- **Synced:** `CLAUDE.md`, `statusline.sh`, the `agents/`, `output-styles/` and `skills/` folders, and the Arch repo keys in `settings.json` (hooks, status line, plugins, model settings and similar).
+- **Kept as it is:** your other `settings.json` keys (such as `model`, `theme` and `permissions`), your own skills, and Windows-only entries.
+- **Skipped:** the Linux-only skills `hyprland`, `quickshell`, `x11-ui-testing`, `evolution-data-server` and `linux-packaging`.
+- **Edit in the Arch repo:** the source is `dots/base/home/claude/` in `https://github.com/AzPepoze/dots-arch-hyprland`. A local edit to a synced file is backed up and replaced by the next sync.
+- **Backups:** `%LOCALAPPDATA%\dots-windows\ai-backups\<yyyyMMdd-HHmmss>\`. Each backup keeps the path of the file it came from.
+- **Removed files:** a file removed from the Arch repo is deleted only if you did not edit it. An edited one is kept.
+
+The sync needs Git and internet access. The status line needs `jq` or `python3`; the sync installs `jq` with Scoop when both are missing.
+
 ---
 
 ## Project Structure
@@ -90,6 +103,7 @@ C:\dots-windows/
 │   ├── load-config.ps1               # Syncs dotfiles, Terminal settings, wallpaper
 │   ├── startup.ps1                   # Startup tasks & logon scheduled task
 │   ├── sync-time.ps1                 # Dual-boot clock fix + automatic time sync
+│   ├── sync-ai.ps1                   # Claude rules, agents, skills and settings from the Arch dots
 │   ├── lib/
 │   │   ├── backup.ps1                # Copy-WithBackup (keeps a .bak copy of replaced files)
 │   │   ├── download.ps1              # Save-Download (curl.exe or Invoke-WebRequest)
