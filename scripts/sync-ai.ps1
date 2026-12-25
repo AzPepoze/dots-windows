@@ -369,6 +369,11 @@ function Invoke-AiSync {
     New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
     $sourceRoot = Get-SourceRoot $UseClone
     if (-not $sourceRoot) { return }
+    # A moved or empty source folder must not look like "everything was removed"
+    if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot "CLAUDE.md") -PathType Leaf)) {
+        Write-TuiWarn "No CLAUDE.md in the source, so no Claude files were changed: $sourceRoot"
+        return
+    }
 
     New-Item -ItemType Directory -Path $ClaudeDir -Force | Out-Null
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"

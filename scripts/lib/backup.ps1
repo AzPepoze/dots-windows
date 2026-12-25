@@ -26,9 +26,10 @@ function Copy-WithBackup {
     }
     $backupDir = Split-Path -Parent $BackupPath
     if (-not (Test-Path -Path $backupDir)) {
-        New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+        New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction Stop | Out-Null
     }
-    Copy-Item -Path $Destination -Destination $BackupPath -Force
+    # Stop here when the backup fails, so the old file is never lost
+    Copy-Item -Path $Destination -Destination $BackupPath -Force -ErrorAction Stop
     Copy-Item -Path $Source -Destination $Destination -Force
     return "backed-up"
 }

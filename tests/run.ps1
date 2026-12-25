@@ -310,6 +310,21 @@ function Test-AiSyncRemovedFiles {
     }
 }
 
+function Test-AiSyncEmptySource {
+    $folders = New-SyncFolders
+    try {
+        New-FakeClaudeSource $folders.Source
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Get-ChildItem -LiteralPath $folders.Source -Force | Remove-Item -Recurse -Force
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        $kept = (Test-Path -LiteralPath (Join-Path $folders.Claude "CLAUDE.md")) -and (Test-Path -LiteralPath (Join-Path $folders.Claude "agents/gather.md"))
+        if (-not $kept) { Write-TuiErr "an empty source deleted synced files" }
+        return $kept
+    } finally {
+        Remove-Item -LiteralPath $folders.Root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Test-AiSettingsMerge {
     $folders = New-SyncFolders
     try {
@@ -426,6 +441,7 @@ function Invoke-AllChecks {
         @{ Name = "AI sync copies files and skips Linux skills"; Function = "Test-AiSyncFirstRun" }
         @{ Name = "AI sync backs up edits and replaces unedited files"; Function = "Test-AiSyncEditedAndUnedited" }
         @{ Name = "AI sync removes unedited files and keeps edited ones"; Function = "Test-AiSyncRemovedFiles" }
+        @{ Name = "AI sync keeps everything when the source is empty"; Function = "Test-AiSyncEmptySource" }
         @{ Name = "AI settings merge keeps Windows-only values"; Function = "Test-AiSettingsMerge" }
         @{ Name = "AI settings leave invalid JSON untouched"; Function = "Test-AiSettingsInvalidJson" }
         @{ Name = "AI status line from the GitHub repo runs in bash"; Function = "Test-AiStatusLineFromGitHub" }
