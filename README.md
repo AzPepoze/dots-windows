@@ -89,6 +89,11 @@ C:\dots-windows/
 │   ├── load-config.ps1               # Syncs dotfiles, Terminal settings, wallpaper
 │   ├── startup.ps1                   # Startup tasks & logon scheduled task
 │   ├── sync-time.ps1                 # Dual-boot clock fix + automatic time sync
+│   ├── lib/
+│   │   ├── backup.ps1                # Copy-WithBackup (keeps a .bak copy of replaced files)
+│   │   ├── download.ps1              # Save-Download (curl.exe or Invoke-WebRequest)
+│   │   ├── logon-task.ps1            # Register/Test/Unregister-LogonTask (scheduled tasks)
+│   │   └── repo.ps1                  # Update-DotsRepo (git pull --ff-only)
 │   └── set-wallpaper.ps1             # Wallpaper applicator (Win32 API)
 ├── utils/
 │   └── add-vscode-context-menu.ps1   # VS Code context menu integration
