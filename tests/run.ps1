@@ -389,12 +389,15 @@ function Test-AiSettingsInvalidJson {
 function Test-AiStatusLineFromGitHub {
     $folders = New-SyncFolders
     try {
-        & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State *>&1 | Out-Null
+        $output = & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State *>&1
+        $secondOutput = & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State *>&1
         $statusPath = Join-Path $folders.State "arch/dots/base/home/claude/statusline.sh"
         $failures = @()
         if (-not (Test-Path -LiteralPath $statusPath -PathType Leaf)) {
             $failures += "clone did not produce statusline.sh"
+            $output | ForEach-Object { Write-Host "    $_" }
         } else {
+            if (-not ("$secondOutput" -match "Copied 0, updated 0, backed up 0, removed 0")) { $failures += "second sync from the clone changed something: $secondOutput" }
             if ([System.IO.File]::ReadAllBytes($statusPath) -contains 13) { $failures += "source statusline.sh has CR line endings" }
             $gitBash = Join-Path (Join-Path (Join-Path $env:ProgramFiles "Git") "bin") "bash.exe"
             if (-not (Test-Path -LiteralPath $gitBash -PathType Leaf)) {

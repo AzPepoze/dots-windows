@@ -101,9 +101,10 @@ function Test-GitResult {
     return $false
 }
 
+# Only the Claude folder is checked out: other files in that repo have names Windows can't store
 function New-ArchClone {
     param([string]$ArchDir)
-    $clone = Invoke-Git @("clone", "--depth", "1", $repoUrl, $ArchDir)
+    $clone = Invoke-Git @("clone", "--depth", "1", "--filter=blob:none", "--sparse", $repoUrl, $ArchDir)
     if (-not (Test-GitResult $clone "Could not clone the Arch dots repo.")) { return $false }
     $config = Invoke-Git @("-C", $ArchDir, "config", "core.autocrlf", "false")
     return (Test-GitResult $config "Could not store core.autocrlf in the clone.")
@@ -120,6 +121,12 @@ function Update-ArchClone {
     return (Test-GitResult $reset "Could not reset the Arch dots clone.")
 }
 
+function Select-ClaudeFolder {
+    param([string]$ArchDir)
+    $select = Invoke-Git @("-C", $ArchDir, "sparse-checkout", "set", $claudeSubdir)
+    return (Test-GitResult $select "Could not check out the Claude folder of the Arch dots repo.")
+}
+
 function Sync-ArchClone {
     param([string]$ArchDir)
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -130,9 +137,9 @@ function Sync-ArchClone {
     $env:GIT_TERMINAL_PROMPT = "0"
     try {
         if (Test-Path -LiteralPath (Join-Path $ArchDir ".git")) {
-            return (Update-ArchClone $ArchDir)
+            return ((Update-ArchClone $ArchDir) -and (Select-ClaudeFolder $ArchDir))
         }
-        return (New-ArchClone $ArchDir)
+        return ((New-ArchClone $ArchDir) -and (Select-ClaudeFolder $ArchDir))
     } finally {
         $env:GIT_TERMINAL_PROMPT = $previousPrompt
     }
