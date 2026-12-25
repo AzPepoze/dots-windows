@@ -5,7 +5,8 @@
 function Copy-WithBackup {
     param(
         [Parameter(Mandatory = $true)][string]$Source,
-        [Parameter(Mandatory = $true)][string]$Destination
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [string]$BackupPath
     )
 
     if (-not (Test-Path -Path $Destination -PathType Leaf)) {
@@ -19,8 +20,15 @@ function Copy-WithBackup {
         return "unchanged"
     }
 
-    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    Copy-Item -Path $Destination -Destination "$Destination.bak-$stamp" -Force
+    if (-not $BackupPath) {
+        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+        $BackupPath = "$Destination.bak-$stamp"
+    }
+    $backupDir = Split-Path -Parent $BackupPath
+    if (-not (Test-Path -Path $backupDir)) {
+        New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    }
+    Copy-Item -Path $Destination -Destination $BackupPath -Force
     Copy-Item -Path $Source -Destination $Destination -Force
     return "backed-up"
 }
