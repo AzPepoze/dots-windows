@@ -88,7 +88,7 @@ $C_LAVENDER= "$E" + "[38;2;216;207;245m"
 Clear-Host
 Write-Host ""
 Write-Host "$C_LAVENDER+==========================================================+$C_RESET"
-Write-Host "$C_LAVENDER|$C_RESET  $C_BOLD$C_PINK" + "Dots-Windows -- Bootstrap Installer$C_RESET"
+Write-Host "$C_LAVENDER|$C_RESET  $C_BOLD${C_PINK}Dots-Windows -- Bootstrap Installer$C_RESET"
 Write-Host "$C_LAVENDER+==========================================================+$C_RESET"
 Write-Host ""
 
@@ -114,21 +114,35 @@ if (-not $gitInstalled) {
         $gitInstalled = $true
         Write-Host "${C_GREEN}[OK]${C_RESET} Found existing Git at $foundGit"
     } else {
-        Write-Host "${C_SKY}[*]${C_RESET} Git not detected. Downloading latest Git for Windows installer..."
-        $gitUrl = "https://github.com/git-for-windows/git/releases/latest/download/Git-64-bit.exe"
+        Write-Host "${C_SKY}[*]${C_RESET} Git not detected. Looking up latest Git for Windows installer..."
+        $gitReleaseApi = "https://api.github.com/repos/git-for-windows/git/releases/latest"
+        $gitRelease = Invoke-RestMethod -Uri $gitReleaseApi -Headers @{ "User-Agent" = "dots-windows-bootstrap" }
+        $gitAsset = $gitRelease.assets | Where-Object { $_.name -match '^Git-[\d.]+-64-bit\.exe$' } | Select-Object -First 1
+        $gitUrl = $gitAsset.browser_download_url
         $installerPath = "$env:TEMP\GitSetup.exe"
 
         $hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
         if ($hasCurl) {
-            curl.exe -L -# -o $installerPath $gitUrl
+            curl.exe -f -L -# -o $installerPath $gitUrl
+            $downloaded = ($LASTEXITCODE -eq 0)
         } else {
-            Invoke-WebRequest -Uri $gitUrl -OutFile $installerPath
+            try {
+                Invoke-WebRequest -Uri $gitUrl -OutFile $installerPath -ErrorAction Stop
+                $downloaded = $true
+            } catch {
+                $downloaded = $false
+            }
         }
 
-        if (Test-Path $installerPath) {
+        if ($downloaded -and (Test-Path $installerPath)) {
             Write-Host "${C_GREEN}[OK]${C_RESET} Downloaded Git setup -- starting installer..."
             Write-Host "${C_DIM}  Please complete the Git installation wizard.${C_RESET}"
-            Start-Process -FilePath $installerPath -Wait
+            $gitInstaller = Start-Process -FilePath $installerPath -Wait -PassThru
+            if ($gitInstaller.ExitCode -ne 0) {
+                Write-Host "${C_RED}[ERR]${C_RESET} Git installer failed with exit code $($gitInstaller.ExitCode)."
+                Remove-Item -Path $installerPath -Force -ErrorAction SilentlyContinue
+                exit 1
+            }
 
             # Refresh PATH
             $env:PATH = "C:\Program Files\Git\cmd;C:\Program Files\Git\bin;$env:PATH"
@@ -168,8 +182,13 @@ if (-not (Test-Path $targetDir)) {
 } else {
     Write-Host "${C_SKY}[*]${C_RESET} Found existing directory at ${C_WHITE}$targetDir${C_RESET} -- pulling latest changes..."
     Push-Location $targetDir
-    git pull
+    git pull --ff-only
+    $pullExitCode = $LASTEXITCODE
     Pop-Location
+    if ($pullExitCode -ne 0) {
+        Write-Host "${C_RED}[ERR]${C_RESET} Failed to update repository (git pull exit code $pullExitCode)."
+        exit 1
+    }
     Write-Host "${C_GREEN}[OK]${C_RESET} Repository updated"
 }
 
