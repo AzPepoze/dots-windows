@@ -14,31 +14,71 @@ param(
 )
 
 . "$PSScriptRoot\..\libs\tui\tui.ps1"
+. "$PSScriptRoot\lib\logon-task.ps1"
 $ErrorActionPreference = "Continue"
 
+$repoRoot   = (Resolve-Path "$PSScriptRoot\..").Path
 $startupDir = (Resolve-Path "$PSScriptRoot\..\startup").Path
 $taskName   = "RunStartupFolder"
+$logPath    = "$env:LOCALAPPDATA\dots-windows\logs\startup.log"
+$logMaxLines = 500
+$ahkSettleSeconds = 2
+
+# ----------------------------------------------------------------------------
+# Log helpers
+# ----------------------------------------------------------------------------
+function Write-StartupLog {
+    param([string]$Message)
+
+    $logDir = Split-Path $logPath
+    if (-not (Test-Path $logDir)) {
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    }
+
+    $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    Add-Content -Path $logPath -Value "$stamp $Message"
+
+    $lines = @(Get-Content -Path $logPath)
+    if ($lines.Count -gt $logMaxLines) {
+        $lines | Select-Object -Last $logMaxLines | Set-Content -Path $logPath
+    }
+}
+
+# ----------------------------------------------------------------------------
+# AutoHotkey helpers (only processes whose command line points into this repo)
+# ----------------------------------------------------------------------------
+function Get-RepoAutoHotkeyProcesses {
+    $ahkProcesses = @(Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'AutoHotkey%'")
+    return @($ahkProcesses | Where-Object {
+        $_.CommandLine -and $_.CommandLine.IndexOf($repoRoot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    })
+}
+
+function Stop-RepoAutoHotkey {
+    Get-RepoAutoHotkeyProcesses | ForEach-Object {
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-AliveAutoHotkeyText {
+    $alive = @(Get-RepoAutoHotkeyProcesses | ForEach-Object { "$($_.Name) (pid $($_.ProcessId))" })
+    if ($alive.Count -eq 0) {
+        return "none"
+    }
+    return ($alive -join ", ")
+}
 
 # ----------------------------------------------------------------------------
 # Task helpers
 # ----------------------------------------------------------------------------
-function Test-StartupTask {
-    schtasks.exe /Query /TN "$taskName" 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
-}
-
 function Register-StartupTask {
     $taskScript = (Resolve-Path "$PSScriptRoot\startup.ps1").Path
-    $taskCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$taskScript`" -Mode Run"
 
     Write-Host "${script:C_DIM}  Task Name: ${script:C_WHITE}$taskName${script:C_RESET}"
-    Write-Host "${script:C_DIM}  Command:   ${script:C_DIM}$taskCmd${script:C_RESET}"
+    Write-Host "${script:C_DIM}  Script:    ${script:C_DIM}$taskScript -Mode Run${script:C_RESET}"
     Write-Host ""
 
-    schtasks.exe /Delete /TN "$taskName" /F 2>$null | Out-Null
-    schtasks.exe /Create /SC ONLOGON /TN "$taskName" /TR "$taskCmd" /F 2>$null | Out-Null
-
-    if ($LASTEXITCODE -eq 0) {
+    if (Register-LogonTask -Name $taskName -ScriptPath $taskScript -Mode "Run") {
         Write-TuiOk "Logon task '$taskName' created successfully"
         Write-TuiDim "  It will automatically run your startup tasks whenever you log in."
     } else {
@@ -47,13 +87,12 @@ function Register-StartupTask {
 }
 
 function Unregister-StartupTask {
-    if (-not (Test-StartupTask)) {
+    if (-not (Test-LogonTask -Name $taskName)) {
         Write-TuiWarn "Logon task '$taskName' is not registered (already disabled)."
         return
     }
 
-    schtasks.exe /Delete /TN "$taskName" /F 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    if (Unregister-LogonTask -Name $taskName) {
         Write-TuiOk "Logon task '$taskName' removed successfully"
         Write-TuiDim "  startup\ will no longer run automatically at logon."
     } else {
@@ -62,19 +101,9 @@ function Unregister-StartupTask {
 }
 
 # ----------------------------------------------------------------------------
-# Dispatch
+# Run mode
 # ----------------------------------------------------------------------------
-$normalized = $Mode.ToLower()
-
-if ($normalized -eq "status") {
-    if (Test-StartupTask) { Write-TuiOk "Startup at logon is ENABLED" } else { Write-TuiWarn "Startup at logon is DISABLED" }
-    exit 0
-}
-
-if ($normalized -eq "run") {
-    # ==========================================================================
-    # RUN MODE: Launch scripts and shortcuts in startup folder
-    # ==========================================================================
+function Invoke-StartupRun {
     Write-TuiHeader "Startup -- Launching Tasks"
     Write-TuiDim "  Running all tasks in startup\ ..."
     Write-Host ""
@@ -86,9 +115,10 @@ if ($normalized -eq "run") {
 
     Write-TuiOk "Found startup folder"
     Write-TuiSeparator
+    Write-StartupLog "Startup run started"
 
     Write-TuiInfo "Terminating existing AutoHotkey processes..."
-    taskkill /F /IM AutoHotkey*.exe 2>$null | Out-Null
+    Stop-RepoAutoHotkey
     Start-Sleep -Milliseconds 500
 
     $tasks = Get-ChildItem -Path $startupDir | Where-Object { $_.Extension -match '\.(ahk|lnk)$' }
@@ -98,14 +128,32 @@ if ($normalized -eq "run") {
     } else {
         foreach ($t in $tasks) {
             Write-TuiInfo "$($t.Name) --> launching"
+            Write-StartupLog "Launching $($t.Name)"
             Start-Process -FilePath $t.FullName -WorkingDirectory $startupDir
             Start-Sleep -Milliseconds 250
         }
     }
 
+    Start-Sleep -Seconds $ahkSettleSeconds
+    Write-StartupLog "AutoHotkey alive: $(Get-AliveAutoHotkeyText)"
+
     Write-TuiSeparator
     Write-TuiOk "All startup tasks launched"
     exit 0
+}
+
+# ----------------------------------------------------------------------------
+# Dispatch
+# ----------------------------------------------------------------------------
+$normalized = $Mode.ToLower()
+
+if ($normalized -eq "status") {
+    if (Test-LogonTask -Name $taskName) { Write-TuiOk "Startup at logon is ENABLED" } else { Write-TuiWarn "Startup at logon is DISABLED" }
+    exit 0
+}
+
+if ($normalized -eq "run") {
+    Invoke-StartupRun
 }
 
 # ==========================================================================
