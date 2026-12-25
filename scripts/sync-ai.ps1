@@ -101,13 +101,13 @@ function Test-GitResult {
     return $false
 }
 
-# Only the Claude folder is checked out: other files in that repo have names Windows can't store
 function New-ArchClone {
     param([string]$ArchDir)
-    $clone = Invoke-Git @("clone", "--depth", "1", "--filter=blob:none", "--sparse", $repoUrl, $ArchDir)
+    $clone = Invoke-Git @("clone", "--depth", "1", "--no-checkout", $repoUrl, $ArchDir)
     if (-not (Test-GitResult $clone "Could not clone the Arch dots repo.")) { return $false }
     $config = Invoke-Git @("-C", $ArchDir, "config", "core.autocrlf", "false")
-    return (Test-GitResult $config "Could not store core.autocrlf in the clone.")
+    if (-not (Test-GitResult $config "Could not store core.autocrlf in the clone.")) { return $false }
+    return (Export-ClaudeFolder $ArchDir "HEAD")
 }
 
 function Update-ArchClone {
@@ -117,14 +117,19 @@ function Update-ArchClone {
     $branch = $branchResult.Output[0]
     $fetch = Invoke-Git @("-C", $ArchDir, "fetch", "--depth", "1", "origin", $branch)
     if (-not (Test-GitResult $fetch "Could not fetch the Arch dots repo.")) { return $false }
-    $reset = Invoke-Git @("-C", $ArchDir, "reset", "--hard", "FETCH_HEAD")
-    return (Test-GitResult $reset "Could not reset the Arch dots clone.")
+    return (Export-ClaudeFolder $ArchDir "FETCH_HEAD")
 }
 
-function Select-ClaudeFolder {
-    param([string]$ArchDir)
-    $select = Invoke-Git @("-C", $ArchDir, "sparse-checkout", "set", $claudeSubdir)
-    return (Test-GitResult $select "Could not check out the Claude folder of the Arch dots repo.")
+# Git for Windows refuses a full or sparse checkout, because that repo has file names Windows can't store.
+# Starting from an empty index and naming one folder means Git only looks at that folder.
+function Export-ClaudeFolder {
+    param([string]$ArchDir, [string]$Commit)
+    $empty = Invoke-Git @("-C", $ArchDir, "read-tree", "--empty")
+    if (-not (Test-GitResult $empty "Could not reset the Arch dots clone.")) { return $false }
+    $claudeFolder = Get-LocalPath $ArchDir $claudeSubdir
+    if (Test-Path -LiteralPath $claudeFolder) { Remove-Item -LiteralPath $claudeFolder -Recurse -Force }
+    $checkout = Invoke-Git @("-C", $ArchDir, "checkout", $Commit, "--", $claudeSubdir)
+    return (Test-GitResult $checkout "Could not check out the Claude folder of the Arch dots repo.")
 }
 
 function Sync-ArchClone {
@@ -137,9 +142,9 @@ function Sync-ArchClone {
     $env:GIT_TERMINAL_PROMPT = "0"
     try {
         if (Test-Path -LiteralPath (Join-Path $ArchDir ".git")) {
-            return ((Update-ArchClone $ArchDir) -and (Select-ClaudeFolder $ArchDir))
+            return (Update-ArchClone $ArchDir)
         }
-        return ((New-ArchClone $ArchDir) -and (Select-ClaudeFolder $ArchDir))
+        return (New-ArchClone $ArchDir)
     } finally {
         $env:GIT_TERMINAL_PROMPT = $previousPrompt
     }
