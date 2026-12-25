@@ -15,10 +15,16 @@ if (-not $isAdmin) {
 }
 
 $dllPath = "$PSScriptRoot\ExplorerBlurMica.dll"
+$unregistered = $true
 if (Test-Path $dllPath) {
     Write-TuiInfo "Unregistering DLL via regsvr32 /u..."
-    Start-Process regsvr32.exe -ArgumentList "/u /s `"$dllPath`"" -Wait
-    Write-TuiOk "ExplorerBlurMica DLL unregistered"
+    $regsvr = Start-Process regsvr32.exe -ArgumentList "/u /s `"$dllPath`"" -Wait -PassThru
+    if ($regsvr.ExitCode -eq 0) {
+        Write-TuiOk "ExplorerBlurMica DLL unregistered"
+    } else {
+        Write-TuiErr "Unregistration failed with exit code $($regsvr.ExitCode)"
+        $unregistered = $false
+    }
 }
 
 $appDataDir = "$env:APPDATA\ExplorerBlurMica"
@@ -27,6 +33,13 @@ if (Test-Path $appDataDir) {
     Write-TuiOk "Removed configuration directory at $appDataDir"
 }
 
-Write-TuiOk "ExplorerBlurMica uninstalled successfully!"
+if ($unregistered) {
+    Write-TuiOk "ExplorerBlurMica uninstalled successfully!"
+} else {
+    Write-TuiErr "ExplorerBlurMica was not uninstalled -- see the error above."
+}
 Wait-TuiPause
+if (-not $unregistered) {
+    exit 1
+}
 

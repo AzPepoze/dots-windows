@@ -33,13 +33,13 @@ if (-not (Test-Path $dllPath)) {
 }
 
 Write-TuiInfo "Registering DLL via regsvr32..."
-Start-Process regsvr32.exe -ArgumentList "/s `"$dllPath`"" -Wait
+$regsvr = Start-Process regsvr32.exe -ArgumentList "/s `"$dllPath`"" -Wait -PassThru
 
-if ($LASTEXITCODE -eq 0) {
+if ($regsvr.ExitCode -eq 0) {
     Write-TuiOk "ExplorerBlurMica registered successfully!"
     Write-TuiDim "  Restart File Explorer or log out to apply changes."
 } else {
-    Write-TuiErr "Registration failed with exit code $LASTEXITCODE"
+    Write-TuiErr "Registration failed with exit code $($regsvr.ExitCode)"
 }
 
 Wait-TuiPause
