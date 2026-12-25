@@ -101,7 +101,6 @@ C:\dots-windows/
 │   └── apply-cursor.ps1              # Interactive cursor scheme picker
 └── startup/
     ├── terminal.ahk                  # AutoHotkey startup shortcuts
-    ├── win_search.ahk
     └── windows_workspace_shortcut.lnk
 ```
 
