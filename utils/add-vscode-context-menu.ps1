@@ -15,6 +15,30 @@ if (-not $isAdmin) {
     exit 0
 }
 
+# Writes under HKEY_CLASSES_ROOT by literal path: "*" is a wildcard in PSDrive paths
+function Register-OpenWithCodeEntry {
+    param(
+        [string]$SubKey,
+        [string]$Command,
+        [string]$CodeExe
+    )
+
+    $menuKey = [Microsoft.Win32.Registry]::ClassesRoot.CreateSubKey($SubKey)
+    try {
+        $menuKey.SetValue("", "Open with Code")
+        $menuKey.SetValue("Icon", "`"$CodeExe`",0")
+    } finally {
+        $menuKey.Close()
+    }
+
+    $commandKey = [Microsoft.Win32.Registry]::ClassesRoot.CreateSubKey("$SubKey\command")
+    try {
+        $commandKey.SetValue("", $Command)
+    } finally {
+        $commandKey.Close()
+    }
+}
+
 # Locate VS Code executable
 $codeCandidates = @(
     "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe",
@@ -35,36 +59,27 @@ if (-not $codeExe) {
 Write-TuiOk "Found VS Code: $codeExe"
 Write-TuiSection "Adding Registry Keys"
 
-if (-not (Get-PSDrive -Name HKCR -ErrorAction SilentlyContinue)) {
-    New-PSDrive -Name HKCR -PSProvider Registry -Root HKEY_CLASSES_ROOT | Out-Null
-}
-
 $targets = @(
-    @{ Path = "HKCR:\*\shell\Open with Code"; Cmd = "`"$codeExe`" `"%1`""; Label = "File" },
-    @{ Path = "HKCR:\Directory\shell\Open with Code"; Cmd = "`"$codeExe`" `"%1`""; Label = "Directory" },
-    @{ Path = "HKCR:\Directory\Background\shell\Open with Code"; Cmd = "`"$codeExe`" `"%V`""; Label = "Background" }
+    @{ SubKey = "*\shell\Open with Code"; Cmd = "`"$codeExe`" `"%1`""; Label = "File" },
+    @{ SubKey = "Directory\shell\Open with Code"; Cmd = "`"$codeExe`" `"%1`""; Label = "Directory" },
+    @{ SubKey = "Directory\Background\shell\Open with Code"; Cmd = "`"$codeExe`" `"%V`""; Label = "Background" }
 )
 
+$allSucceeded = $true
 foreach ($t in $targets) {
     try {
-        if (-not (Test-Path $t.Path)) {
-            New-Item -Path $t.Path -Force -ErrorAction Stop | Out-Null
-        }
-        Set-ItemProperty -Path $t.Path -Name "(Default)" -Value "Open with Code" -ErrorAction Stop
-        Set-ItemProperty -Path $t.Path -Name "Icon" -Value "`"$codeExe`",0" -ErrorAction Stop
-
-        $cmdPath = "$($t.Path)\command"
-        if (-not (Test-Path $cmdPath)) {
-            New-Item -Path $cmdPath -Force -ErrorAction Stop | Out-Null
-        }
-        Set-ItemProperty -Path $cmdPath -Name "(Default)" -Value $t.Cmd -ErrorAction Stop
+        Register-OpenWithCodeEntry -SubKey $t.SubKey -Command $t.Cmd -CodeExe $codeExe
         Write-TuiOk "$($t.Label) context menu registered"
     } catch {
+        $allSucceeded = $false
         Write-TuiErr "Failed to register $($t.Label) context menu: $_"
     }
 }
 
 Write-Host ""
-Write-TuiOk "'Open with Code' successfully added to context menus!"
+if ($allSucceeded) {
+    Write-TuiOk "'Open with Code' successfully added to context menus!"
+} else {
+    Write-TuiErr "'Open with Code' was not added to every context menu -- see the errors above."
+}
 Wait-TuiPause
-
