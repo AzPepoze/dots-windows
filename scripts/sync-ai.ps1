@@ -29,6 +29,7 @@ $settingKeys = @(
     "idleCompaction", "modelSettings"
 )
 $outputStyleName = "my-replies"
+$unsyncedHookPattern = '\.claude[\\/]hooks[\\/]'
 
 # ============================================================================
 # Helpers
@@ -297,8 +298,23 @@ function Merge-SettingValue {
     return $TargetValue
 }
 
+# The hooks folder is not synced: its scripts need Linux (fcntl). A hook whose script is missing
+# exits with code 2, which Claude Code reads as "block this tool call".
+function Remove-UnsyncedHooks {
+    param($Hooks)
+    foreach ($hookEvent in @($Hooks.PSObject.Properties)) {
+        $groups = @($hookEvent.Value | Where-Object { -not (@($_.hooks.command) -match $unsyncedHookPattern) })
+        if ($groups.Count -eq 0) {
+            $Hooks.PSObject.Properties.Remove($hookEvent.Name)
+        } else {
+            $hookEvent.Value = $groups
+        }
+    }
+}
+
 function Select-SyncedSettings {
     param($Source)
+    if (Test-JsonObject $Source.hooks) { Remove-UnsyncedHooks $Source.hooks }
     $synced = [PSCustomObject]@{}
     foreach ($key in $settingKeys) {
         $prop = $Source.PSObject.Properties[$key]

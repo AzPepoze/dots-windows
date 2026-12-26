@@ -329,7 +329,7 @@ function Test-AiSettingsMerge {
     $folders = New-SyncFolders
     try {
         $sectionSign = [string][char]0x00A7
-        $sourceSettings = '{"model":"sonnet","theme":"light","permissions":{"defaultMode":"ask"},"hooks":{"SessionStart":[{"matcher":"compact","hooks":[{"type":"command","command":"echo SECTION"}]}]},"statusLine":{"type":"command","command":"bash ~/.claude/statusline.sh"},"enabledPlugins":{"plugin@market":true},"pluginConfigs":{"plugin@market":{"options":{"mode":"source"}}},"modelSettings":{"claude-sonnet-5-5":{"effortLevel":"medium"}}}'.Replace("SECTION", $sectionSign)
+        $sourceSettings = '{"model":"sonnet","theme":"light","permissions":{"defaultMode":"ask"},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"python3 ~/.claude/hooks/guard.py"}]}],"SessionStart":[{"matcher":"compact","hooks":[{"type":"command","command":"echo SECTION"}]}]},"statusLine":{"type":"command","command":"bash ~/.claude/statusline.sh"},"enabledPlugins":{"plugin@market":true},"pluginConfigs":{"plugin@market":{"options":{"mode":"source"}}},"modelSettings":{"claude-sonnet-5-5":{"effortLevel":"medium"}}}'.Replace("SECTION", $sectionSign)
         $targetSettings = '{"model":"opus","theme":"dark","permissions":{"defaultMode":"auto"},"hooks":{"SessionStart":[{"matcher":"old"},{"matcher":"older"}],"winOnly":{"l2":{"l3":{"l4":{"l5":{"l6":"keep-hook"}}}}}},"pluginConfigs":{"plugin@market":{"options":{"mode":"windows"}},"winPlugin":{"l2":{"l3":{"l4":{"l5":{"l6":"keep-plugin"}}}}}},"modelSettings":{"claude-win-only":{"effortLevel":"high"}},"customRoot":"stays"}'
         New-FakeClaudeSource $folders.Source
         Write-CheckFile (Join-Path $folders.Source "settings.json") $sourceSettings
@@ -353,6 +353,7 @@ function Test-AiSettingsMerge {
         if ((Get-JsonPath $parsed @("pluginConfigs", "winPlugin", "l2", "l3", "l4", "l5", "l6")) -cne "keep-plugin") { $failures += "6-level Windows-only pluginConfigs value was lost" }
         if ((Get-JsonPath $parsed @("pluginConfigs", "plugin@market", "options", "mode")) -cne "source") { $failures += "source leaf did not win in pluginConfigs" }
         if (@($parsed.hooks.SessionStart).Count -ne 1) { $failures += "SessionStart array was not replaced by the source array" }
+        if ($raw.Contains("guard.py") -or $parsed.hooks.PSObject.Properties["PreToolUse"]) { $failures += "hook that runs an unsynced script was merged" }
         if (-not ($raw -match '"SessionStart"\s*:\s*\[')) { $failures += "SessionStart is no longer a JSON array" }
         $sessionItem = @($parsed.hooks.SessionStart)[0]
         if ((Get-JsonPath $sessionItem @("matcher")) -cne "compact") { $failures += "SessionStart item not from source" }
