@@ -57,6 +57,8 @@ function New-SyncFolders {
         Source = (Join-Path $root "source")
         Claude = (Join-Path $root "claude")
         State = (Join-Path $root "state")
+        Plugin = (Join-Path $root "plugin")
+        Bin = (Join-Path $root "bin")
     }
 }
 
@@ -75,8 +77,10 @@ function New-FakeClaudeSource {
 }
 
 function Invoke-SyncAiScript {
-    param([string]$Source, [string]$Claude, [string]$State)
-    $output = & $aiSyncScript -SourceDir $Source -ClaudeDir $Claude -StateDir $State *>&1
+    param([string]$Source, [string]$Claude, [string]$State, [string]$Bin, [string]$Plugin = "")
+    $arguments = @{ SourceDir = $Source; ClaudeDir = $Claude; StateDir = $State; BinDir = $Bin }
+    if ($Plugin) { $arguments.PluginSourceDir = $Plugin }
+    $output = & $aiSyncScript @arguments *>&1
     return (@($output | ForEach-Object { "$_" }) -join "`n")
 }
 
@@ -228,7 +232,7 @@ function Test-AiSyncFirstRun {
     $folders = New-SyncFolders
     try {
         New-FakeClaudeSource $folders.Source
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         $failures = @()
         foreach ($rel in @("CLAUDE.md", "statusline.sh", "settings.json", "agents/gather.md", "agents/old.md", "output-styles/my-replies.md", "skills/alpha/SKILL.md")) {
             if (-not (Test-Path -LiteralPath (Join-Path $folders.Claude $rel))) { $failures += "missing after first run: $rel" }
@@ -237,7 +241,7 @@ function Test-AiSyncFirstRun {
             if (Test-Path -LiteralPath (Join-Path $folders.Claude "skills/$skill")) { $failures += "skipped skill was copied: $skill" }
         }
         $before = Get-FileSnapshot $folders.Claude
-        $output = Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State
+        $output = Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin
         if ($output -notmatch "Copied 0, updated 0, backed up 0, removed 0") { $failures += "second run reported changes" }
         if ((Get-FileSnapshot $folders.Claude) -cne $before) { $failures += "second run changed a file (content or LastWriteTime)" }
         if (@(Get-BackupFolders $folders.State).Count -ne 0) { $failures += "second run made a backup folder" }
@@ -252,12 +256,12 @@ function Test-AiSyncEditedAndUnedited {
     $folders = New-SyncFolders
     try {
         New-FakeClaudeSource $folders.Source
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         Write-CheckFile (Join-Path $folders.Claude "agents/gather.md") "my own edit"
         Write-CheckFile (Join-Path $folders.Source "agents/gather.md") "gather v2"
         Write-CheckFile (Join-Path $folders.Source "agents/old.md") "old v2"
         Write-CheckFile (Join-Path $folders.Source "skills/alpha/SKILL.md") "alpha v2"
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         $failures = @()
         $backups = Get-BackupFolders $folders.State
         if ($backups.Count -ne 1) {
@@ -284,14 +288,14 @@ function Test-AiSyncRemovedFiles {
     $folders = New-SyncFolders
     try {
         New-FakeClaudeSource $folders.Source
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         Remove-Item -LiteralPath (Join-Path $folders.Source "agents/old.md") -Force
         Remove-Item -LiteralPath (Join-Path $folders.Source "skills/alpha/SKILL.md") -Force
         Remove-Item -LiteralPath (Join-Path $folders.Source "agents/gather.md") -Force
         Write-CheckFile (Join-Path $folders.Claude "agents/gather.md") "my own edit"
         Write-CheckFile (Join-Path $folders.Claude "skills/mine/SKILL.md") "my skill"
         Write-CheckFile (Join-Path $folders.Claude "skills/synced/notes.md") "synced notes"
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         $failures = @()
         if (Test-Path -LiteralPath (Join-Path $folders.Claude "agents/old.md")) { $failures += "unedited removed file was not deleted" }
         if (Test-Path -LiteralPath (Join-Path $folders.Claude "skills/alpha")) { $failures += "empty skill folder was not removed" }
@@ -314,9 +318,9 @@ function Test-AiSyncEmptySource {
     $folders = New-SyncFolders
     try {
         New-FakeClaudeSource $folders.Source
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         Get-ChildItem -LiteralPath $folders.Source -Force | Remove-Item -Recurse -Force
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         $kept = (Test-Path -LiteralPath (Join-Path $folders.Claude "CLAUDE.md")) -and (Test-Path -LiteralPath (Join-Path $folders.Claude "agents/gather.md"))
         if (-not $kept) { Write-TuiErr "an empty source deleted synced files" }
         return $kept
@@ -334,7 +338,7 @@ function Test-AiSettingsMerge {
         New-FakeClaudeSource $folders.Source
         Write-CheckFile (Join-Path $folders.Source "settings.json") $sourceSettings
         Write-CheckFile (Join-Path $folders.Claude "settings.json") $targetSettings
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
 
         $settingsPath = Join-Path $folders.Claude "settings.json"
         $raw = Read-CheckText $settingsPath
@@ -376,7 +380,7 @@ function Test-AiSettingsInvalidJson {
     try {
         New-FakeClaudeSource $folders.Source
         Write-CheckFile (Join-Path $folders.Claude "settings.json") "{ not json"
-        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State | Out-Null
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin | Out-Null
         $failures = @()
         if ((Read-CheckText (Join-Path $folders.Claude "settings.json")) -cne "{ not json") { $failures += "invalid settings.json was changed" }
         if (-not (Test-Path -LiteralPath (Join-Path $folders.Claude "agents/gather.md"))) { $failures += "other parts did not run after invalid settings.json" }
@@ -387,11 +391,59 @@ function Test-AiSettingsInvalidJson {
     }
 }
 
+function New-FakePluginSource {
+    param([string]$Folder)
+    Write-CheckFile (Join-Path $Folder ".claude-plugin/plugin.json") '{"name":"opencode"}'
+    Write-CheckFile (Join-Path $Folder "SKILL.md") "pane v1"
+    Write-CheckFile (Join-Path $Folder "skills/opencode-workers/opencode-workers") "#!/bin/bash`necho v1"
+    Write-CheckFile (Join-Path $Folder "docs/old.md") "old v1"
+}
+
+function Test-AiPluginSync {
+    $folders = New-SyncFolders
+    try {
+        New-FakeClaudeSource $folders.Source
+        New-FakePluginSource $folders.Plugin
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin $folders.Plugin | Out-Null
+        $pluginTarget = Join-Path $folders.Claude "skills/opencode"
+        $launcherPath = Join-Path $folders.Bin "opencode-workers"
+        $failures = @()
+        foreach ($rel in @(".claude-plugin/plugin.json", "SKILL.md", "skills/opencode-workers/opencode-workers", "docs/old.md")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $pluginTarget $rel) -PathType Leaf)) { $failures += "plugin file missing after first run: $rel" }
+        }
+        if (-not (Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
+            $failures += "launcher missing after first run"
+        } else {
+            $launcherBytes = [System.IO.File]::ReadAllBytes($launcherPath)
+            if ($launcherBytes -contains 13) { $failures += "launcher has CR line endings" }
+            if ($launcherBytes.Length -ge 3 -and $launcherBytes[0] -eq 0xEF -and $launcherBytes[1] -eq 0xBB -and $launcherBytes[2] -eq 0xBF) { $failures += "launcher has a BOM" }
+            $claudeSlashes = $folders.Claude.Replace("\", "/")
+            $expectedLauncher = "#!/bin/bash`n" + 'exec "' + $claudeSlashes + '/skills/opencode/skills/opencode-workers/opencode-workers" "$@"' + "`n"
+            if ((Read-CheckText $launcherPath) -cne $expectedLauncher) { $failures += "launcher text is not the expected two lines" }
+        }
+        Write-CheckFile (Join-Path $pluginTarget "history.tsv") "history v1"
+        $second = Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin $folders.Plugin
+        if ($second -notmatch "Copied 0, updated 0, backed up 0, removed 0") { $failures += "second run with the plugin reported changes" }
+        if ((Read-CheckText (Join-Path $pluginTarget "history.tsv")) -cne "history v1") { $failures += "history.tsv did not survive a sync" }
+        Remove-Item -LiteralPath (Join-Path $folders.Plugin "docs/old.md") -Force
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin $folders.Plugin | Out-Null
+        if (Test-Path -LiteralPath (Join-Path $pluginTarget "docs/old.md")) { $failures += "plugin file removed from the source was not removed" }
+        Get-ChildItem -LiteralPath $folders.Plugin -Force | Remove-Item -Recurse -Force
+        Invoke-SyncAiScript $folders.Source $folders.Claude $folders.State $folders.Bin $folders.Plugin | Out-Null
+        if (-not (Test-Path -LiteralPath (Join-Path $pluginTarget ".claude-plugin/plugin.json") -PathType Leaf)) { $failures += "an emptied plugin source deleted installed files" }
+        if ((Read-CheckText (Join-Path $pluginTarget "history.tsv")) -cne "history v1") { $failures += "history.tsv was lost after an emptied plugin source" }
+        foreach ($failure in $failures) { Write-TuiErr $failure }
+        return ($failures.Count -eq 0)
+    } finally {
+        Remove-Item -LiteralPath $folders.Root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Test-AiStatusLineFromGitHub {
     $folders = New-SyncFolders
     try {
-        $output = & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State *>&1
-        $secondOutput = & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State *>&1
+        $output = & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State -BinDir $folders.Bin *>&1
+        $secondOutput = & $aiSyncScript -ClaudeDir $folders.Claude -StateDir $folders.State -BinDir $folders.Bin *>&1
         $statusPath = Join-Path $folders.State "arch/dots/base/home/claude/statusline.sh"
         $failures = @()
         if (-not (Test-Path -LiteralPath $statusPath -PathType Leaf)) {
@@ -448,6 +500,7 @@ function Invoke-AllChecks {
         @{ Name = "AI sync keeps everything when the source is empty"; Function = "Test-AiSyncEmptySource" }
         @{ Name = "AI settings merge keeps Windows-only values"; Function = "Test-AiSettingsMerge" }
         @{ Name = "AI settings leave invalid JSON untouched"; Function = "Test-AiSettingsInvalidJson" }
+        @{ Name = "AI sync installs the OpenCode plugin"; Function = "Test-AiPluginSync" }
         @{ Name = "AI status line from the GitHub repo runs in bash"; Function = "Test-AiStatusLineFromGitHub" }
     )
 
